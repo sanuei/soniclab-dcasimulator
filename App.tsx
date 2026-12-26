@@ -545,7 +545,7 @@ const App: React.FC = () => {
                 <div className="space-y-4 relative z-10">
                   <div className="flex justify-between items-end">
                     <span className="text-sm text-gray-500">{t.stats.total_value}</span>
-                    <span className="font-bold text-xl text-gray-900 transition-all duration-300">${result.totalValue.toLocaleString()}</span>
+                    <span className="font-bold text-xl text-gray-900 transition-all duration-300">${Math.round(result.totalValue).toLocaleString()}</span>
                   </div>
 
                   <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden">

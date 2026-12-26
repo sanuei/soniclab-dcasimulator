@@ -5,9 +5,6 @@ on:
   schedule:
     - cron: "0 0 2 * *"
   workflow_dispatch:
-  push: # 临时：合并前验证
-    branches: [claude/project-thread-55eqw6]
-    paths: [scripts/**]
 
 permissions:
   contents: write

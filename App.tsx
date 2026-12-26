@@ -1,9 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { AssetType, PriceData, Frequency, Language, AssetConfig } from './types';
-import { loadHistoricalData, isUsingFallback } from './utils/dataLoader';
+import { AssetType, PriceData, Frequency, Language } from './types';
+import assets from './src/assets.json';
 import { calculateDCA } from './utils/finance';
-import { useUserStore } from './src/store/userStore';
-import { AuthModal } from './src/components/AuthModal';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
@@ -19,32 +17,18 @@ import {
   RotateCcw,
   Clock,
   Globe,
-  Info,
-  Crown,
-  Lock,
-  ChevronDown,
-  ChevronUp,
-  Search,
-  Plus,
-  Share2
+  Info
 } from 'lucide-react';
 import { TRANSLATIONS } from './src/utils/translations';
 
-const FREE_YEARS_LIMIT = [1, 3, 5];
-const FREE_MAX_ASSETS = 3; // 免费用户最多可选择3个资产
-const API_URL = import.meta.env.VITE_API_URL || 'https://dca-simulator-api.sonic980828.workers.dev';
+const COLORS = Object.fromEntries(assets.map(asset => [asset.symbol, asset.color])) as Record<AssetType, string>;
+
+const ASSET_GROUPS = [...new Set(assets.map(asset => asset.group))].map(key => ({
+  key,
+  assets: assets.filter(asset => asset.group === key).map(asset => asset.symbol as AssetType)
+}));
 
 const App: React.FC = () => {
-  // --- Auth State ---
-  const { isPro, login, user, stats, checkStatus } = useUserStore();
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authModalTab, setAuthModalTab] = useState<'upgrade' | 'invite'>('upgrade');
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(['crypto', 'indices']);
-
-  // --- Asset Config State (Dynamic) ---
-  const [assetsConfig, setAssetsConfig] = useState<AssetConfig[]>([]);
-  const [isConfigLoading, setIsConfigLoading] = useState<boolean>(true);
-
   // --- Detect language from domain or URL ---
   const detectLanguage = (): Language => {
     const hostname = window.location.hostname.toLowerCase();
@@ -81,10 +65,8 @@ const App: React.FC = () => {
   const [frequency, setFrequency] = useState<Frequency>(Frequency.MONTHLY);
 
   // 真实历史数据状态
-  const [priceData, setPriceData] = useState<PriceData[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [priceData, setPriceData] = useState<PriceData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [showFallbackWarning, setShowFallbackWarning] = useState<boolean>(false);
 
   const t = TRANSLATIONS[language];
 
@@ -126,86 +108,6 @@ const App: React.FC = () => {
     updateSEO();
   }, [language]);
 
-  // --- Load Asset Configuration from API ---
-  useEffect(() => {
-    const loadConfig = async () => {
-      try {
-        setIsConfigLoading(true);
-        console.log('📋 加载资产配置...');
-        const res = await fetch(`${API_URL}/api/assets/config`);
-        if (res.ok) {
-          const config = await res.json();
-          setAssetsConfig(config);
-          console.log('✅ 资产配置加载成功:', config.length, '个资产');
-        } else {
-          console.error('❌ 资产配置加载失败');
-        }
-      } catch (error) {
-        console.error('❌ 资产配置加载异常:', error);
-      } finally {
-        setIsConfigLoading(false);
-      }
-    };
-    loadConfig();
-  }, []);
-
-  // --- Initialize auth ---
-  useEffect(() => {
-    const init = async () => {
-      const params = new URLSearchParams(window.location.search);
-      const ref = params.get('ref');
-      await login(ref || undefined);
-    };
-    init();
-  }, []);
-
-  // --- Load user stats after login ---
-  useEffect(() => {
-    if (user && !stats) {
-      checkStatus();
-    }
-  }, [user, stats, checkStatus]);
-
-  // --- Dynamic Configuration (computed from assetsConfig) ---
-  const COLORS = useMemo(() => {
-    const colors: Record<string, string> = {};
-    assetsConfig.forEach(asset => {
-      colors[asset.symbol] = asset.color;
-    });
-    return colors;
-  }, [assetsConfig]);
-
-  const ASSET_GROUPS_CONFIG = useMemo(() => {
-    const groups: Record<string, AssetType[]> = {};
-    assetsConfig.forEach(asset => {
-      if (!groups[asset.group]) {
-        groups[asset.group] = [];
-      }
-      groups[asset.group].push(asset.symbol as AssetType);
-    });
-
-    // Sort assets within each group by order
-    Object.keys(groups).forEach(groupKey => {
-      groups[groupKey].sort((a, b) => {
-        const configA = assetsConfig.find(c => c.symbol === a);
-        const configB = assetsConfig.find(c => c.symbol === b);
-        return (configA?.order || 0) - (configB?.order || 0);
-      });
-    });
-
-    // Convert to array format expected by UI
-    return Object.keys(groups).map(key => ({
-      key,
-      assets: groups[key]
-    }));
-  }, [assetsConfig]);
-
-  const FREE_ASSETS = useMemo(() => {
-    return assetsConfig
-      .filter(asset => asset.isFree)
-      .map(asset => asset.symbol as AssetType);
-  }, [assetsConfig]);
-
   // Animation State
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackIndex, setPlaybackIndex] = useState<number | null>(null);
@@ -217,36 +119,21 @@ const App: React.FC = () => {
 
   // --- 加载真实历史数据 ---
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setIsLoading(true);
-        setLoadError(null);
-        console.log('🚀 开始加载真实历史数据...');
-        const data = await loadHistoricalData();
-        setPriceData(data);
-
-        // Check if using CSV fallback
-        if (isUsingFallback()) {
-          setShowFallbackWarning(true);
-          console.warn('⚠️ 当前使用 CSV 兜底数据');
-        } else {
-          setShowFallbackWarning(false);
-        }
-
-        console.log('✅ 真实历史数据加载成功');
-      } catch (error) {
-        console.error('❌ 加载数据失败:', error);
+    fetch(`${import.meta.env.BASE_URL}data/prices.json`)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(setPriceData)
+      .catch(error => {
+        console.error('加载数据失败:', error);
         setLoadError('无法加载历史数据，请刷新页面重试');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchData();
+      });
   }, []);
 
   // --- Derived State (Calculations) ---
   const results = useMemo(() => {
-    if (priceData.length === 0) return [];
+    if (!priceData) return [];
     return activeAssets.map(asset =>
       calculateDCA(priceData, asset, investmentAmount, selectedYears, frequency)
     );
@@ -255,15 +142,15 @@ const App: React.FC = () => {
   // Full History Data
   const chartData = useMemo(() => {
     if (results.length === 0) return [];
-    const baseHistory = results[0].history;
-    return baseHistory.map((item, index) => {
+    return results[0].history.map((item, index) => {
       const mergedPoint: any = { date: item.date };
       results.forEach(res => {
-        if (res.history[index]) {
+        // 还没上市的资产不画线
+        if (res.startDate && item.date >= res.startDate) {
           mergedPoint[res.asset] = Math.round(res.history[index].portfolioValue);
         }
       });
-      mergedPoint['invested'] = item.invested;
+      mergedPoint['invested'] = Math.max(...results.map(res => res.history[index].invested));
       return mergedPoint;
     });
   }, [results]);
@@ -375,7 +262,7 @@ const App: React.FC = () => {
       const val = historyItem.portfolioValue;
       const roi = invested > 0 ? ((val - invested) / invested) * 100 : 0;
 
-      const start = new Date(res.history[0].date).getTime();
+      const start = new Date(res.startDate ?? res.history[0].date).getTime();
       const now = new Date(historyItem.date).getTime();
       const yearsPassed = (now - start) / (1000 * 60 * 60 * 24 * 365.25);
 
@@ -395,41 +282,10 @@ const App: React.FC = () => {
   }, [results, safeIndex]);
 
   const toggleAsset = (asset: AssetType) => {
-    if (!isPro) {
-      if (!FREE_ASSETS.includes(asset)) {
-        setIsAuthModalOpen(true);
-        return;
-      }
-      if (activeAssets.includes(asset)) {
-        setActiveAssets(prev => prev.filter(a => a !== asset));
-      } else {
-        // Free user max assets check: 最多选择3个资产
-        if (activeAssets.length >= FREE_MAX_ASSETS) {
-          setIsAuthModalOpen(true);
-          return;
-        }
-        setActiveAssets(prev => [...prev, asset]);
-      }
-    } else {
-      setActiveAssets(prev =>
-        prev.includes(asset)
-          ? prev.filter(a => a !== asset)
-          : [...prev, asset]
-      );
-    }
-  };
-
-  const handleYearChange = (year: number) => {
-    if (!isPro && !FREE_YEARS_LIMIT.includes(year)) {
-      setIsAuthModalOpen(true);
-      return;
-    }
-    setSelectedYears(year);
-  };
-
-  const toggleGroup = (key: string) => {
-    setExpandedGroups(prev =>
-      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    setActiveAssets(prev =>
+      prev.includes(asset)
+        ? prev.filter(a => a !== asset)
+        : [...prev, asset]
     );
   };
 
@@ -485,23 +341,6 @@ const App: React.FC = () => {
     return ticks.length > 0 ? ticks : undefined;
   }, [chartData, displayedChartData, selectedYears]);
 
-  // 加载中状态
-  if (isLoading || isConfigLoading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-indigo-600 border-t-transparent mb-4"></div>
-          <p className="text-gray-600 text-lg">
-            {isConfigLoading ? '正在加载资产配置...' : '正在加载真实历史数据...'}
-          </p>
-          <p className="text-gray-400 text-sm mt-2">
-            {isConfigLoading ? 'Loading asset configuration...' : 'Loading real historical data from Yahoo Finance'}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   // 加载错误状态
   if (loadError) {
     return (
@@ -521,26 +360,25 @@ const App: React.FC = () => {
     );
   }
 
+  // 加载中状态
+  if (!priceData) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-indigo-600 border-t-transparent mb-4"></div>
+          <p className="text-gray-600 text-lg">
+            正在加载真实历史数据...
+          </p>
+          <p className="text-gray-400 text-sm mt-2">
+            Loading real historical data from Yahoo Finance
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 font-sans flex flex-col overflow-x-hidden">
-      {/* CSV Fallback Warning */}
-      {showFallbackWarning && (
-        <div className="bg-yellow-50 border-b border-yellow-200 px-4 py-3 w-full">
-          <div className="max-w-7xl mx-auto flex items-center gap-2 text-sm text-yellow-800">
-            <Info className="w-4 h-4 flex-shrink-0" />
-            <span>
-              <strong>提示：</strong> 当前使用备用数据源（CSV）。API 连接失败，数据可能不是最新。
-              <button
-                onClick={() => window.location.reload()}
-                className="ml-2 underline hover:text-yellow-900"
-              >
-                点击重试
-              </button>
-            </span>
-          </div>
-        </div>
-      )}
-
       {/* Header */}
       <header className="bg-white border-b border-gray-200 sticky top-0 z-30 shadow-sm w-full">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row justify-between items-center gap-4 w-full">
@@ -555,18 +393,6 @@ const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Pro Button */}
-            <button
-              onClick={() => setIsAuthModalOpen(true)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all shadow-sm ${isPro
-                ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200'
-                : 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white hover:shadow-md'
-                }`}
-            >
-              <Crown className="w-4 h-4 fill-current" />
-              {isPro ? 'Pro Member' : 'Upgrade Pro'}
-            </button>
-
             {/* Language Switcher */}
             <div className="flex items-center bg-gray-100 rounded-lg p-1">
               <Globe className="w-4 h-4 text-gray-400 ml-2 mr-1" />
@@ -580,16 +406,6 @@ const App: React.FC = () => {
                 <option value={Language.EN}>English</option>
               </select>
             </div>
-
-            {/* Invite Friends Button */}
-            <button
-              onClick={() => setIsAuthModalOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-all shadow-sm bg-gradient-to-r from-emerald-500 to-teal-600 text-white hover:shadow-md hover:from-emerald-600 hover:to-teal-700"
-            >
-              <Share2 className="w-4 h-4" />
-              <span className="hidden sm:inline">{t.upgrade_pro_modal.invite_title}</span>
-              <span className="sm:hidden">邀请</span>
-            </button>
           </div>
         </div>
       </header>
@@ -650,22 +466,18 @@ const App: React.FC = () => {
                   <Settings className="w-4 h-4" /> {t.timeframe}
                 </label>
                 <div className="flex bg-gray-100 p-1 rounded-lg overflow-x-hidden">
-                  {[1, 3, 5, 10, 15].map(year => {
-                    const isLocked = !isPro && !FREE_YEARS_LIMIT.includes(year);
-                    return (
-                      <button
-                        key={year}
-                        onClick={() => handleYearChange(year)}
-                        className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-all whitespace-nowrap relative ${selectedYears === year
-                          ? 'bg-white text-indigo-600 shadow-sm'
-                          : 'text-gray-500 hover:text-gray-700'
-                          } ${isLocked ? 'opacity-50 cursor-not-allowed' : ''}`}
-                      >
-                        {year}{t.year}
-                        {isLocked && <Lock className="w-3 h-3 absolute top-1 right-1 text-gray-400" />}
-                      </button>
-                    );
-                  })}
+                  {[1, 3, 5, 10, 15].map(year => (
+                    <button
+                      key={year}
+                      onClick={() => setSelectedYears(year)}
+                      className={`flex-1 px-3 py-2 text-sm font-medium rounded-md transition-all whitespace-nowrap ${selectedYears === year
+                        ? 'bg-white text-indigo-600 shadow-sm'
+                        : 'text-gray-500 hover:text-gray-700'
+                        }`}
+                    >
+                      {year}{t.year}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -679,7 +491,7 @@ const App: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
-                {ASSET_GROUPS_CONFIG.map((group: any) => (
+                {ASSET_GROUPS.map(group => (
                   <div key={group.key} className="border border-gray-100 rounded-lg overflow-hidden bg-gray-50/50">
                     <div className="w-full flex items-center justify-between p-3 bg-white border-b border-gray-100">
                       <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
@@ -688,26 +500,22 @@ const App: React.FC = () => {
                     </div>
 
                     <div className="p-2 flex flex-col gap-1 max-h-[300px] overflow-y-auto scrollbar-thin scrollbar-thumb-gray-200">
-                      {group.assets.map((asset: AssetType) => {
-                        const isLocked = !isPro && !FREE_ASSETS.includes(asset);
-                        return (
-                          <button
-                            key={asset}
-                            onClick={() => toggleAsset(asset)}
-                            className={`relative flex items-center justify-between px-3 py-2 rounded-md border text-xs font-medium transition-all ${activeAssets.includes(asset)
-                              ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
-                              : 'border-transparent hover:bg-white hover:border-gray-200 text-gray-600'
-                              } ${isLocked ? 'opacity-60 grayscale' : ''}`}
-                          >
-                            <div className="flex items-center gap-2 truncate pr-6 w-full">
-                              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS[asset] }}></span>
-                              <span className="truncate text-left flex-1">{t.assets[asset]}</span>
-                            </div>
-                            {activeAssets.includes(asset) && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0 absolute right-2" />}
-                            {isLocked && <Lock className="w-3 h-3 text-gray-400 absolute right-2" />}
-                          </button>
-                        );
-                      })}
+                      {group.assets.map(asset => (
+                        <button
+                          key={asset}
+                          onClick={() => toggleAsset(asset)}
+                          className={`relative flex items-center justify-between px-3 py-2 rounded-md border text-xs font-medium transition-all ${activeAssets.includes(asset)
+                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
+                            : 'border-transparent hover:bg-white hover:border-gray-200 text-gray-600'
+                            }`}
+                        >
+                          <div className="flex items-center gap-2 truncate pr-6 w-full">
+                            <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS[asset] }}></span>
+                            <span className="truncate text-left flex-1">{t.assets[asset]}</span>
+                          </div>
+                          {activeAssets.includes(asset) && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0 absolute right-2" />}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 ))}
@@ -729,6 +537,10 @@ const App: React.FC = () => {
                     {result.roi >= 0 ? '+' : ''}{result.roi.toFixed(1)}%
                   </span>
                 </div>
+
+                {result.startDate && result.startDate.slice(0, 7) > chartData[0].date.slice(0, 7) && (
+                  <p className="text-xs text-gray-400 -mt-3 mb-3 relative z-10">{t.data_starts} {result.startDate}</p>
+                )}
 
                 <div className="space-y-4 relative z-10">
                   <div className="flex justify-between items-end">
@@ -915,123 +727,15 @@ const App: React.FC = () => {
 
           <div className="text-center py-4 text-xs text-gray-400 flex items-center justify-center gap-1">
             <Info className="w-3 h-3" />
-            <span>{t.source}</span>
+            <span>{t.source} · {t.data_through} {priceData.dates[priceData.dates.length - 1]}</span>
           </div>
-
-          {/* Invite Friends Section */}
-          <section className="mt-12 mb-12">
-            <div className="text-center mb-10">
-              <h2 className="text-2xl font-bold text-gray-900">{t.upgrade_pro_modal.invite_title}</h2>
-            </div>
-
-            <div className="max-w-2xl mx-auto">
-              <div className="bg-white rounded-2xl p-8 border border-gray-200 shadow-sm relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-full h-1 bg-indigo-200"></div>
-                <div className="flex items-center gap-2 mb-4">
-                  <Share2 className="w-5 h-5 text-indigo-600" />
-                  <h3 className="text-xl font-bold text-gray-800">{t.upgrade_pro_modal.invite_title}</h3>
-                </div>
-                <p className="text-sm text-gray-600 mb-6">
-                  {t.upgrade_pro_modal.invite_desc}
-                </p>
-                <div className="grid grid-cols-3 gap-4 mb-6">
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <div className="text-2xl font-bold text-indigo-600 mb-1">1人</div>
-                    <div className="text-sm text-gray-600">获得1天会员</div>
-                  </div>
-                  <div className="text-center p-4 bg-gray-50 rounded-lg">
-                    <div className="text-2xl font-bold text-indigo-600 mb-1">2人</div>
-                    <div className="text-sm text-gray-600">累计2天会员</div>
-                  </div>
-                  <div className="text-center p-4 bg-indigo-50 rounded-lg border border-indigo-200">
-                    <div className="text-2xl font-bold text-indigo-600 mb-1 flex items-center justify-center gap-1">
-                      3人 <Crown className="w-4 h-4 text-yellow-500 fill-yellow-500" />
-                    </div>
-                    <div className="text-sm font-semibold text-indigo-700">升级永久会员！</div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setAuthModalTab('invite');
-                    setIsAuthModalOpen(true);
-                  }}
-                  className="w-full py-3 px-4 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition-colors shadow-sm hover:shadow-md flex items-center justify-center gap-2"
-                >
-                  <Share2 className="w-4 h-4" />
-                  {t.upgrade_pro_modal.generate_link}
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* Pricing & Features Section */}
-          <section className="mt-12 mb-12">
-            <div className="text-center mb-10">
-              <h2 className="text-2xl font-bold text-gray-900">{t.features_title}</h2>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
-              {/* Free Plan */}
-              <div className="bg-white rounded-2xl p-8 border border-gray-200 shadow-sm relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-full h-1 bg-gray-200"></div>
-                <h3 className="text-xl font-bold text-gray-800 mb-2">{t.free_plan}</h3>
-                <div className="text-3xl font-bold text-gray-900 mb-6">{t.price_free} <span className="text-sm font-normal text-gray-500">{t.price_free_period}</span></div>
-                <ul className="space-y-4 mb-8">
-                  {(t.free_features as string[]).map((feature, idx) => (
-                    <li key={idx} className="flex items-start gap-3 text-sm text-gray-600">
-                      <CheckCircle2 className="w-5 h-5 text-gray-400 shrink-0" />
-                      <span>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="w-full py-3 px-4 rounded-lg bg-gray-100 text-gray-500 text-center font-medium cursor-default">
-                  {t.activation_status}: {isPro ? t.status_inactive : t.status_active}
-                </div>
-              </div>
-
-              {/* Pro Plan */}
-              <div className="bg-white rounded-2xl p-8 border-2 border-indigo-600 shadow-xl relative overflow-hidden transform md:-translate-y-2">
-                <div className="absolute top-0 right-0 bg-indigo-600 text-white text-xs font-bold px-3 py-1 rounded-bl-lg uppercase tracking-wider">
-                  Recommended
-                </div>
-                <h3 className="text-xl font-bold text-gray-800 mb-2 flex items-center gap-2">
-                  {t.pro_plan} <Crown className="w-5 h-5 text-yellow-500 fill-yellow-500" />
-                </h3>
-                <div className="text-3xl font-bold text-gray-900 mb-6">{t.price_pro} <span className="text-sm font-normal text-gray-500">{t.price_pro_period}</span></div>
-                <ul className="space-y-4 mb-8">
-                  {(t.pro_features as string[]).map((feature, idx) => (
-                    <li key={idx} className="flex items-start gap-3 text-sm text-gray-700">
-                      <CheckCircle2 className="w-5 h-5 text-indigo-600 shrink-0" />
-                      <span>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-                {isPro ? (
-                  <div className="w-full py-3 px-4 rounded-lg bg-green-100 text-green-700 border border-green-200 text-center font-bold flex items-center justify-center gap-2">
-                    <CheckCircle2 className="w-5 h-5" /> {t.status_active}
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => {
-                      setAuthModalTab('upgrade');
-                      setIsAuthModalOpen(true);
-                    }}
-                    className="w-full py-3 px-4 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors shadow-lg hover:shadow-indigo-200"
-                  >
-                    {t.upgrade_pro}
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
 
           {/* Footer */}
           <footer className="mt-16 py-8 border-t border-gray-200 text-center text-sm text-gray-500">
             <div className="flex justify-center items-center gap-6 mb-4 flex-wrap">
-              <a href="/privacy-policy.html" className="hover:text-gray-900">Privacy Policy</a>
-              <a href="/terms-of-service.html" className="hover:text-gray-900">Terms of Service</a>
-              <a href="/refund-policy.html" className="hover:text-gray-900">Refund Policy</a>
-              <a href="/contact.html" className="hover:text-gray-900">Contact</a>
+              <a href="/dca-simulator/privacy-policy.html" className="hover:text-gray-900">Privacy Policy</a>
+              <a href="/dca-simulator/terms-of-service.html" className="hover:text-gray-900">Terms of Service</a>
+              <a href="/dca-simulator/contact.html" className="hover:text-gray-900">Contact</a>
               <a
                 href="https://x.com/sonic_yann"
                 target="_blank"
@@ -1053,12 +757,6 @@ const App: React.FC = () => {
 
         </main>
       </div>
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        language={language}
-        initialTab={authModalTab}
-      />
     </div>
   );
 };

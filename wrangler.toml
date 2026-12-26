@@ -1,36 +1,19 @@
+# 纯静态网站：没有 Worker 代码、KV、定时任务和密钥
 name = "dca-simulator"
-main = "worker/src/index.ts"
 compatibility_date = "2024-09-23"
-assets = { directory = "./dist", binding = "ASSETS" }
+workers_dev = false
+preview_urls = false
 
 routes = [
   { pattern = "dca.soniclab.cc/*", zone_name = "soniclab.cc" },
   { pattern = "soniclab.cc/dca-simulator/*", zone_name = "soniclab.cc" },
   { pattern = "www.soniclab.cc/dca-simulator/*", zone_name = "soniclab.cc" }
 ]
-[[kv_namespaces]]
-binding = "DCA_USERS"
-id = "9ad5213e8f2c4203b0386cbf8f269271" # User provided ID
 
-[[kv_namespaces]]
-binding = "DCA_CODES"
-id = "9ad5213e8f2c4203b0386cbf8f269271" # User provided ID
-
-[[kv_namespaces]]
-binding = "DCA_SESSIONS"
-id = "9ad5213e8f2c4203b0386cbf8f269271" # User provided ID (corrected from 'r9ad...')
-
-[[kv_namespaces]]
-binding = "DCA_REFERRALS"
-id = "9ad5213e8f2c4203b0386cbf8f269271" # User provided ID
-
-[[kv_namespaces]]
-binding = "DCA_DATA"
-id = "9ad5213e8f2c4203b0386cbf8f269271" # User provided ID (Shared for simplicity)
+[assets]
+directory = "./dist"
+# /dca-simulator/en 这类语言网址都返回 dist/index.html
+not_found_handling = "single-page-application"
 
 [triggers]
-crons = ["0 0 1 * *"] # Monthly trigger (1st day of month at 00:00 UTC)
-
-[vars]
-ADMIN_PASSWORD = "sonic666" # User provided password
-JWT_SECRET = "Pt9y8yi0Ez+SHbDUfvvOK1DKylwErhD6UFo76Xmmnas=" # Generated secret
+crons = []

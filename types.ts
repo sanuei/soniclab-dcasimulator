@@ -48,13 +48,15 @@ export enum Language {
   EN = 'en',
 }
 
+// public/data/prices.json，由 scripts/update-data.mjs 生成
 export interface PriceData {
-  date: string; // YYYY-MM-DD
-  [key: string]: string | number; // Allow dynamic access for asset types
+  dates: string[]; // YYYY-MM-DD，升序
+  prices: Record<AssetType, (number | null)[]>; // 与 dates 一一对应，上市前为 null
 }
 
 export interface SimulationResult {
   asset: AssetType;
+  startDate: string | null; // 第一次买入的日期
   totalInvested: number;
   totalValue: number;
   totalShares: number;
@@ -66,15 +68,4 @@ export interface SimulationResult {
     portfolioValue: number;
     invested: number;
   }[];
-}
-
-export interface AssetConfig {
-  symbol: string; // Internal key (e.g. BTC)
-  yahooSymbol: string; // Yahoo ticker (e.g. BTC-USD)
-  name: string;
-  type: 'crypto' | 'index' | 'stock' | 'commodity';
-  color: string; // Hex color code (e.g. #F7931A)
-  group: string; // Group key (e.g. 'crypto', 'indices', 'tech', 'commodities')
-  isFree: boolean; // Whether this asset is available to free users
-  order: number; // Display order within the group
 }
